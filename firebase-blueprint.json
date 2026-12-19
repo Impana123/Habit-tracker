@@ -1,0 +1,147 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "User preferences and workspace metadata with no PII fields.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "theme": {
+          "type": "string",
+          "enum": ["light", "dark"]
+        },
+        "weekStart": {
+          "type": "string",
+          "enum": ["sun", "mon"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "displayName", "theme", "weekStart", "createdAt", "updatedAt"]
+    },
+    "Habit": {
+      "title": "Habit",
+      "description": "A customizable daily or weekly habit definition belonging to a user.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "category": {
+          "type": "string",
+          "enum": ["Health", "Focus", "Mind", "Craft", "Move", "Other"]
+        },
+        "goalType": {
+          "type": "string",
+          "enum": ["daily", "weekly"]
+        },
+        "targetPerPeriod": {
+          "type": "integer",
+          "description": "Daily count target (1-10) or weekly days target (1-7)."
+        },
+        "unit": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20
+        },
+        "color": {
+          "type": "string",
+          "enum": ["emerald", "teal", "sky", "indigo", "amber", "rose"]
+        },
+        "archived": {
+          "type": "boolean"
+        },
+        "sortOrder": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "title",
+        "category",
+        "goalType",
+        "targetPerPeriod",
+        "unit",
+        "color",
+        "archived",
+        "sortOrder",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MonthLog": {
+      "title": "Month Log",
+      "description": "Compact monthly map of dateKey -> habitId -> completion count for efficient full-year heatmap queries.",
+      "type": "object",
+      "properties": {
+        "monthKey": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "entries": {
+          "type": "object",
+          "description": "Map of up to 31 YYYY-MM-DD keys to habitId completion count maps."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["monthKey", "userId", "entries", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only user profile and preferences."
+    },
+    "/users/{userId}/habits/{habitId}": {
+      "schema": { "$ref": "#/entities/Habit" },
+      "description": "Owner-only customizable daily and weekly habits."
+    },
+    "/users/{userId}/months/{monthKey}": {
+      "schema": { "$ref": "#/entities/MonthLog" },
+      "description": "Owner-only monthly completion log buckets."
+    }
+  }
+}

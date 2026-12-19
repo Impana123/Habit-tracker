@@ -1,0 +1,209 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidHabitId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 64
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidMonthKey(monthKey) {
+      return monthKey is string
+        && monthKey.size() == 7
+        && monthKey.matches('^[0-9]{4}-(0[1-9]|1[0-2])$');
+    }
+
+    // Validation blueprint: UserProfile (zero PII stored)
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['userId', 'displayName', 'theme', 'weekStart', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'displayName', 'theme', 'weekStart', 'createdAt', 'updatedAt'])
+        && data.userId is string
+        && data.userId == userId
+        && data.userId == request.auth.uid
+        && isValidId(data.userId)
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 80
+        && data.theme in ['light', 'dark']
+        && data.weekStart in ['sun', 'mon']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation blueprint: Habit
+    function isValidHabit(data, userId, habitId) {
+      return data.keys().hasAll([
+          'id', 'userId', 'title', 'category', 'goalType',
+          'targetPerPeriod', 'unit', 'color', 'archived',
+          'sortOrder', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'userId', 'title', 'category', 'goalType',
+          'targetPerPeriod', 'unit', 'color', 'archived',
+          'sortOrder', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string
+        && data.id == habitId
+        && isValidHabitId(data.id)
+        && data.userId is string
+        && data.userId == userId
+        && data.userId == request.auth.uid
+        && isValidId(data.userId)
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 60
+        && data.category in ['Health', 'Focus', 'Mind', 'Craft', 'Move', 'Other']
+        && data.goalType in ['daily', 'weekly']
+        && data.targetPerPeriod is int
+        && (
+          (data.goalType == 'daily' && data.targetPerPeriod >= 1 && data.targetPerPeriod <= 10)
+          || (data.goalType == 'weekly' && data.targetPerPeriod >= 1 && data.targetPerPeriod <= 7)
+        )
+        && data.unit is string
+        && data.unit.size() >= 1
+        && data.unit.size() <= 20
+        && data.color in ['emerald', 'teal', 'sky', 'indigo', 'amber', 'rose']
+        && data.archived is bool
+        && data.sortOrder is int
+        && data.sortOrder >= 0
+        && data.sortOrder <= 10000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation blueprint: MonthLog
+    function isValidMonthLog(data, userId, monthKey) {
+      return data.keys().hasAll(['monthKey', 'userId', 'entries', 'updatedAt'])
+        && data.keys().hasOnly(['monthKey', 'userId', 'entries', 'updatedAt'])
+        && data.monthKey is string
+        && data.monthKey == monthKey
+        && isValidMonthKey(data.monthKey)
+        && data.userId is string
+        && data.userId == userId
+        && data.userId == request.auth.uid
+        && isValidId(data.userId)
+        && data.entries is map
+        && data.entries.size() <= 31
+        && data.updatedAt is timestamp;
+    }
+
+    // User profile & preferences (no list allowed to prevent enumeration)
+    match /users/{userId} {
+      allow list: if false;
+      allow get: if isValidId(userId)
+        && isVerifiedOwner(userId);
+      allow create: if isValidId(userId)
+        && isVerifiedOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isVerifiedOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'theme', 'weekStart', 'updatedAt']);
+      allow delete: if isValidId(userId)
+        && isVerifiedOwner(userId)
+        && existing().userId == request.auth.uid;
+
+      // User habits subcollection
+      match /habits/{habitId} {
+        allow list: if isVerifiedOwner(userId)
+          && resource.data.userId == request.auth.uid;
+        allow get: if isValidId(userId)
+          && isValidHabitId(habitId)
+          && isVerifiedOwner(userId)
+          && existing().userId == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidHabitId(habitId)
+          && isVerifiedOwner(userId)
+          && isValidHabit(incoming(), userId, habitId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+        allow update: if isValidId(userId)
+          && isValidHabitId(habitId)
+          && isVerifiedOwner(userId)
+          && isValidHabit(incoming(), userId, habitId)
+          && existing().userId == request.auth.uid
+          && incoming().id == existing().id
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'category', 'goalType', 'targetPerPeriod', 'unit', 'color', 'archived', 'sortOrder', 'updatedAt'
+            ])
+          );
+        allow delete: if isValidId(userId)
+          && isValidHabitId(habitId)
+          && isVerifiedOwner(userId)
+          && existing().userId == request.auth.uid;
+      }
+
+      // Compact monthly completion logs subcollection
+      match /months/{monthKey} {
+        allow list: if isVerifiedOwner(userId)
+          && resource.data.userId == request.auth.uid;
+        allow get: if isValidId(userId)
+          && isValidMonthKey(monthKey)
+          && isVerifiedOwner(userId)
+          && existing().userId == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidMonthKey(monthKey)
+          && isVerifiedOwner(userId)
+          && isValidMonthLog(incoming(), userId, monthKey)
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+        allow update: if isValidId(userId)
+          && isValidMonthKey(monthKey)
+          && isVerifiedOwner(userId)
+          && isValidMonthLog(incoming(), userId, monthKey)
+          && existing().userId == request.auth.uid
+          && incoming().monthKey == existing().monthKey
+          && incoming().userId == existing().userId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['entries', 'updatedAt']);
+        allow delete: if isValidId(userId)
+          && isValidMonthKey(monthKey)
+          && isVerifiedOwner(userId)
+          && existing().userId == request.auth.uid;
+      }
+    }
+  }
+}

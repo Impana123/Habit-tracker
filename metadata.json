@@ -1,6 +1,6 @@
 {
-  "name": "",
-  "description": "",
+  "name": "Cadence — Daily Habit Tracker",
+  "description": "A daily habit tracker featuring a full-year GitHub-style contribution heatmap, customizable daily and weekly habit goals, current and best streak counters, and completion rate trends.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
